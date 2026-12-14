@@ -1,0 +1,1123 @@
+---
+title: "SDS4030 GSS Final Report"
+author: "Anne Crum, Marc Serebrisky, Shelby Whitaker"
+date: "2026-12-14"
+output:
+  pdf_document: default
+  html_document: default
+---
+# Part 0: Setup
+## 1. Load the GSS dataset.
+```{r}
+#Load the GSS dataset
+gss = read.table("gss.txt", header = TRUE)
+```
+
+## 2. Define qualitative variables.
+```{r}
+gss$Sex = factor(gss$Sex)
+gss$Happy = factor(gss$Happy)
+gss$Marital = factor(gss$Marital)
+gss$Work = factor(gss$Work)
+gss$Zodiac = factor(gss$Zodiac)
+
+str(gss)
+```
+
+## 3. Examine the dataset.
+```{r}
+head(gss)
+str(gss)
+summary(gss)
+colSums(is.na(gss))
+```
+
+## 4. Fit the baseline multiple linear regression.
+```{r}
+full = lm(Income ~ Age + Educ + Hours + TVHours +MEduc + FEduc + Sibs, data = gss)
+summary(full)
+```
+
+
+# Part 1: Multiple Linear Regression
+```{r}
+summary(full)
+```
+- Full model: Income ~ Age + Educ + Hours + TVHours + MEduc + FEduc + Sibs
+- R^2 = 0.0101. means only about 1% of variation in Income explained by the model
+- Overall F-test: p = 0.3136 > 0.05 → fail to reject H0 (all slopes = 0)
+- No individual predictors significant at 5% level
+
+## Linear Constraints
+
+H0: 10*beta_MEduc = 20*beta_FEduc = 2
+
+- Two restrictions: beta_MEduc = 0.2 and beta_FEduc = 0.1
+- HA: At least one restriction does not hold
+
+```{r}
+names(coef(full))
+
+R = rbind(c(0, 0, 0, 0, 0, 10, 0, 0),
+          c(0, 0, 0, 0, 0, 0, 20, 0))
+r = c(2, 2)
+k = length(r)
+
+R
+r
+```
+
+## Exact F-Test
+```{r}
+Y = gss$Income
+X = model.matrix(full)
+n = dim(X)[1]
+p = dim(X)[2]
+beta = full$coefficients
+S = summary(full)$sigma
+
+FT = crossprod(R %*% beta - r,
+               solve(R %*% solve(crossprod(X), t(R)),
+                     R %*% beta - r))[,] / (k * S^2)
+print(FT)
+
+pvalue = pf(FT, k, n - p, lower.tail = FALSE)
+print(pvalue)
+```
+- F = 0.0668
+- p = 0.9354 > 0.05 so fail to reject H0
+- Not enough evidence that either constraint is violated
+
+
+## Asymptotic Wald Test
+```{r}
+WT = k * FT
+print(WT)
+
+pvalue = pchisq(WT, k, lower.tail = FALSE)
+print(pvalue)
+```
+- Wald stat = 0.1336
+- p = 0.9354 > 0.05 so fail to reject H0
+- Same conclusion as exact F-test
+- Wald statistic = \(k \times F = 2 \times 0.0668\)
+
+
+## Asymptotic Score Test
+```{r}
+beta0 = beta - solve(crossprod(X), crossprod(R, solve(R %*%solve(crossprod(X), t(R)), R %*% beta - r)))[,]
+print(beta0)
+
+residuals0 = Y - X %*% beta0
+sigma0 = sqrt(mean(residuals0^2))
+print(sigma0)
+
+SF = crossprod(X, residuals0) / sigma0^2
+FI = crossprod(X) / sigma0^2
+ST = crossprod(SF, solve(FI, SF))[,]
+print(ST)
+
+P = X %*% solve(crossprod(X), t(X))
+ST = sum((P %*% residuals0)^2) / sigma0^2
+print(ST)
+
+ST = WT * S^2 / sigma0^2
+print(ST)
+
+pvalue = pchisq(ST, k, lower.tail = FALSE)
+print(pvalue)
+```
+- Score stat = 0.1349, p = 0.9348 > 0.05 so fail to reject H0
+- Same conclusion as F-test and Wald test
+- Uses residual variance estimated under H0 (restricted model), unlike Wald test
+
+## Asymptotic Likelihood Ratio Test
+```{r}
+LR = n * log(1 + WT / (n - p))
+print(LR)
+
+LR = -n * log(1 - ST / n)
+print(LR)
+
+pvalue = pchisq(LR, k, lower.tail = FALSE)
+print(pvalue)
+```
+- LR stat = 0.1349, p = 0.9348 > 0.05 so fail to reject H0
+- Same conclusion as the other three tests
+- Both methods of calculating LR give the same result
+
+## Comparison of Tests
+- All four tests had p > 0.05 so we fail to reject H0
+- No sig. evidence against the two constraints on MEduc and FEduc
+- Wald = k × F = 2 × F 
+- Wald uses full model residual variance and score uses restricted model residual variance 
+- LR related to Wald and Score through the formulas in Lecture 21
+- All three asymptotic tests are equivalent asymptotically. means test statistics and p-values are very close here
+
+# Part 2: Heteroscedasticity
+## Studentized Breusch-Pagan Test
+```{r}
+fit = full
+X = model.matrix(fit)
+n = dim(X)[1]
+p = dim(X)[2] - 1
+residuals = fit$residuals
+
+Yaux = residuals^2
+aux = lm(Yaux ~ Age + Educ + Hours + TVHours +MEduc + FEduc + Sibs, gss)
+
+BP = n * summary(aux)$r.squared
+print(BP)
+
+pvalue = pchisq(BP, p, lower.tail = FALSE)
+print(pvalue)
+
+library(lmtest)
+bptest(fit)
+```
+- BP = 8.9559, p = 0.2558 > 0.05 so fail to reject H0
+- Menas no significant evidence that error variance depends on the 7 quantitative covariates
+- Both manual calculation and bptest(fit) give the same results
+
+
+## Brown-Forsythe Tests
+```{r}
+#sex
+Y = fit$residuals
+Ymed = aggregate(Y ~ Sex, gss, median)[gss$Sex, 2]
+Yaux = abs(Y - Ymed)
+aux = lm(Yaux ~ Sex, gss)
+anova(aux)
+```
+- Sex: F = 0.341, p = 0.5594 > 0.05 so fail to reject H0
+- No significant evidence that residual variance differs between males and females
+
+```{r}
+# Happy
+Ymed = aggregate(Y ~ Happy, gss, median)[gss$Happy, 2]
+Yaux = abs(Y - Ymed)
+aux = lm(Yaux ~ Happy, gss)
+anova(aux)
+```
+- Happy: F = 1.2695, p = 0.2815 > 0.05 so fail to reject H0
+- No significant evidence that residual variance differs across happiness levels
+
+```{r}
+# Marital
+Ymed = aggregate(Y ~ Marital, gss, median)[gss$Marital, 2]
+Yaux = abs(Y - Ymed)
+aux = lm(Yaux ~ Marital, gss)
+anova(aux)
+```
+- Marital: F = 0.3196, p = 0.8649 > 0.05 so fail to reject H0
+- No significant evidence that residual variance differs across marital status groups
+
+```{r}
+# Work
+Ymed = aggregate(Y ~ Work, gss, median)[gss$Work, 2]
+Yaux = abs(Y - Ymed)
+aux = lm(Yaux ~ Work, gss)
+anova(aux)
+```
+- Work: F = 0.6190, p = 0.7405 > 0.05 so fail to reject H0
+- No significant evidence that residual variance differs across work-status groups
+
+```{r}
+# Zodiac
+Ymed = aggregate(Y ~ Zodiac, gss, median)[gss$Zodiac, 2]
+Yaux = abs(Y - Ymed)
+aux = lm(Yaux ~ Zodiac, gss)
+anova(aux)
+```
+- Zodiac: F = 1.2228, p = 0.2671 > 0.05 so fail to reject H0
+- No significant evidence that residual variance differs across zodiac signs
+
+### Overall Conclusion
+- All heteroscedasticity tests have p > 0.05 so they all fail to reject H0 for all
+- So there is no significant evidence that residual variance depends on any quantitative or qualitative covariates
+- We can't conclude that variance is constant just no evidence against it from these tests
+- Brown-Forsythe tests used OLS residuals instead of the original response to check error variance 
+
+# Part 3: Robust Inference
+## Ordinary OLS Covariance Matrix
+```{r}
+p = dim(X)[2]
+
+vcovOLS = summary(fit)$sigma^2 * summary(fit)$cov.unscaled
+print(vcovOLS)
+
+confint(fit)
+summary(fit)
+```
+## HC3 Robust Covariance Matrix
+```{r}
+Sigma = diag(residuals^2 / (1 - hatvalues(fit))^2)
+vcovHC3 = summary(fit)$cov.unscaled %*% crossprod(X, Sigma) %*%
+    X %*% summary(fit)$cov.unscaled
+print(vcovHC3)
+
+library(sandwich)
+vcovHC3 = vcovHC(fit)
+print(vcovHC3)
+```
+- Manual HC3 calculation = vcovHC(fit) so same results
+- HC3 covariance matrix differs from OLS covariance matrix
+- Some HC3 variances are larger, others smaller which means robust standard errors can increase or decrease
+- HC3 adjusts for heteroscedasticity and leverage
+
+
+## HC3 Robust 95% Confidence Intervals
+```{r}
+alpha = 0.05
+CI = cbind(beta - qt(1 - alpha / 2, n - p) * sqrt(diag(vcovHC3)),beta + qt(1 - alpha / 2, n - p) * sqrt(diag(vcovHC3)))
+colnames(CI) = colnames(confint(fit))
+print(CI)
+
+library(lmtest)
+confint(coeftest(fit, vcov. = vcovHC3))
+```
+- Manual HC3 CIs = confint(coeftest(...)) so same results
+- All 95% CIs contain 0 which means no coefficients statistically significant at 5%
+- HC3 CIs differ from OLS CIs; some are wider and others narrower
+- Same significance conclusions as OLS
+
+
+## HC3 Robust t-Tests
+```{r}
+test = matrix(0, p, 4)
+rownames(test) = names(fit$coefficients)
+colnames(test) = colnames(summary(fit)$coefficients)
+test[,1] = beta
+test[,2] = sqrt(diag(vcovHC3))
+test[,3] = test[,1] / test[,2]
+test[,4] = 2 * pt(abs(test[,3]), n - p, lower.tail = FALSE)
+print(test)
+
+coeftest(fit, vcov. = vcovHC3)
+```
+- Manual HC3 t-tests = coeftest(fit, vcov. = vcovHC3) so same results
+- All p-values > 0.05 so no statistically significant coefficients at 5%
+- Hours (p = 0.0746) and TVHours (p = 0.0638) are closest to significance
+- Same conclusions as OLS, even though standard errors and p-values changed
+
+## Overall Comparison
+- HC3 adjusts standard errors for potential heteroscedasticity and leverage
+- Some SEs increase (Age, Sibs), others decrease (Hours, TVHours)
+- HC3 confidence intervals also change, but all still contain 0
+- No significant predictors at 5% under either method so overall conclusions unchanged
+- Even though Part 2 didn't find significant heteroscedasticity, HC3 gives a robustness check on OLS inference
+
+# Part 4: Weighted Least Squares
+## Iteratively Reweighted Least Squares
+```{r}
+fit = full
+residuals = fit$residuals
+n = length(residuals)
+
+w = rep(1, n)
+err = Inf
+tol = 1e-10
+niter = 0
+maxiter = 1e3
+while (err > tol & niter < maxiter)
+{
+    aux = lm(log(residuals^2) ~ log(Age), gss)
+    err = sum(abs(w - exp(-aux$fitted.values))) / sum(w)
+    w = exp(-aux$fitted.values)
+    WLS = lm(Income ~ Age + Educ + Hours + TVHours + MEduc + FEduc + Sibs, gss, weights = w)
+    residuals = WLS$residuals
+    niter = niter + 1
+}
+summary(aux)
+summary(WLS)
+```
+- Estimated variance: sigma² = exp(22.2574) × Age^0.6978
+- log(Age) coefficient = 0.6978 > 0 → estimated error variance increases with Age
+- IRLS assigns lower weights to observations with higher estimated error variance
+- log(Age) p = 0.000671 → significant in auxiliary variance regression
+
+
+## WLS 95% Confidence Intervals
+```{r}
+confint(WLS)
+```
+- All WLS 95% CIs contain 0 so there is no significant coefficients at 5%
+- WLS CIs differ slightly from OLS since coefficients and SEs changed
+- Same significance conclusions as OLS
+
+```{r}
+print(niter)
+print(err)
+print(err <= tol)
+```
+- IRLS converged after 16 iterations
+- Final error = 6.09e-11 < 1e-10 so convergence achieved
+- WLS fitted successfully using the estimated Age-based weights
+
+# Part 5
+## Code
+```{r part 5 - Jackknife}
+#Jackknife (Lecture 28)
+source("00_Setup.R")
+
+fit = full
+data_used = model.frame(fit)
+X = model.matrix(fit)
+n = nrow(data_used)
+p = ncol(X) - 1
+beta = coef(fit)
+residuals = residuals(fit)
+sigma = summary(fit)$sigma
+
+plot(fit$fitted.values, rstandard(fit), xlab = "Fitted Values",
+ylab = "Standardized Residuals", pch = 16, cex = 0.5)
+abline(h = 0, lty = 2, lwd = 2)
+
+betajack = matrix(0, n, p + 1)
+colnames(betajack) = names(beta)
+
+for (i in 1:n)
+{
+jack = lm(formula(fit), data = data_used[setdiff(1:n, i), ])
+betajack[i,] = coef(jack)
+}
+
+betabar = colMeans(betajack)
+SE = apply(betajack, 2, sd) * sqrt((n - 1)^2 / n)
+
+ols_summary = summary(fit)$coefficients
+comparison_table = data.frame(OLS_Estimate=beta, Jackknife_Mean = betabar, OLS_SE = ols_summary[, "Std. Error"], Jackknife_SE = SE)
+
+print(comparison_table)
+```
+
+```{r part 5 - Nonparametric Bootstrap}
+#Nonparametric bootstrap (Lecture 28)
+nboot = 10000
+betaboot = matrix(0, nboot, p + 1)
+colnames(betaboot) = names(beta)
+
+set.seed(4030)
+for (k in 1:nboot) {
+boot_idx = sample(n,replace = TRUE)
+boot = lm(formula(fit), data=data_used[boot_idx, ])
+betaboot[k, ] = coef(boot)
+}
+
+betabar_boot = colMeans(betaboot)
+SE_boot = apply(betaboot, 2, sd)
+
+par(mfrow = c(1, 2))
+
+hist(betaboot[, 1], breaks = "FD", freq = FALSE,
+     xlab = colnames(betaboot)[1],
+     main = "Bootstrap Distribution")
+abline(v = beta[1], col = 2, lty = 2, lwd = 4)
+
+hist(betaboot[, 2], breaks = "FD", freq = FALSE,
+     xlab = colnames(betaboot)[2],
+     main = "Bootstrap Distribution")
+abline(v = beta[2], col = 2, lty = 2, lwd = 4)
+
+par(mfrow = c(1, 1))
+
+alpha = 0.05
+ols_summary = summary(fit)$coefficients
+ols_ci = confint(fit)
+
+CI_normal = cbind(
+  beta - qnorm(1 - alpha / 2) * SE_boot,
+  beta + qnorm(1 - alpha / 2) * SE_boot
+)
+colnames(CI_normal) = c("Lower", "Upper")
+print(CI_normal)
+
+CI_percentile = t(apply(
+  betaboot, 2, quantile,
+  probs = c(alpha / 2, 1 - alpha / 2)
+))
+colnames(CI_percentile) = c("Lower", "Upper")
+print(CI_percentile)
+
+CI_pivotal = cbind(
+  2 * beta - CI_percentile[, 2],
+  2 * beta - CI_percentile[, 1]
+)
+colnames(CI_pivotal) = c("Lower", "Upper")
+print(CI_pivotal)
+
+bootstrap_summary = data.frame(
+  OLS_Estimate = beta,
+  Boot_Mean = betabar_boot,
+  OLS_SE = ols_summary[, "Std. Error"],
+  Boot_SE = SE_boot,
+  OLS_2.5_CI = ols_ci[, 1],
+  OLS_97.5_CI = ols_ci[, 2],
+  Normal_2.5_CI = CI_normal[, 1],
+  Normal_97.5_CI = CI_normal[, 2],
+  Percentile_2.5_CI = CI_percentile[, 1],
+  Percentile_97.5_CI = CI_percentile[, 2],
+  Pivotal_2.5_CI = CI_pivotal[, 1],
+  Pivotal_97.5_CI = CI_pivotal[, 2]
+)
+
+print(bootstrap_summary)
+```
+## Writeup
+### Jackknife
+Using jackknife resampling across all observations, the jackknife mean coefficient estimates and OLS point estimates are nearly identical. This suggests that the coefficient estimates are relatively stable when individual observations are removed. The jackknife standard errors provide an alternative estimate of coefficient variability and can be compared with the OLS and bootstrap standard errors.
+
+### Nonparametric Bootstrap vs OLS
+With nboot = 10000 paired bootstrap resamples, bootstrap standard errors are closely tracked by jackknife SEs and are different from OLS SEs in the same directions. The bootstrap histograms (Intercept and Age) are unimodal and approx. bell-shaped around OLS estimates. We do see slight skewness at the tails.
+
+### 95% CIs
+The OLS, normal bootstrap, and pivotal bootstrap confidence intervals include zero for all predictors, suggesting that none of the individual coefficients is statistically significant using these interval methods. However, the percentile bootstrap intervals for Hours and TVHours exclude zero, indicating negative coefficient estimates under this method. This difference suggests that the conclusions are sensitive to the confidence interval construction method. The percentile intervals reflect asymmetry in the empirical bootstrap distributions, whereas the normal intervals are symmetric around the bootstrap estimates. Therefore, the differing results should be acknowledged rather than treating all interval methods as equivalent.
+
+# Part 6
+## Code
+```{r part 6 - Permutation F test}
+#Permutation F test (Lecture 29)
+source("00_Setup.R")
+
+fit = full
+X = model.matrix(fit)
+Y = model.response(model.frame(fit))
+n = nrow(X)
+p = ncol(X) - 1
+
+plot(fit$fitted.values, rstandard(fit), xlab = "Fitted Values",
+ylab = "Standardized Residuals", pch = 16)
+abline(h = 0, lty = 2, lwd = 2)
+
+alpha = 0.05
+f_obs = summary(fit)$fstatistic[1]
+pvalue_theo = pf(f_obs, p, n - p - 1, lower.tail = FALSE)
+
+cat("Observed F-statistic:", f_obs, "\n")
+cat("Theoretical F-test p-value:", pvalue_theo, "\n")
+
+nperm = 10000
+fperm = numeric(nperm)
+X_cov = X[, -1]
+
+set.seed(4030)
+for (k in 1:nperm) {
+Yperm = sample(Y)
+perm = lm(Yperm ~ X_cov)
+fperm[k] = summary(perm)$fstatistic[1]
+}
+
+pvalue_perm = (1 + sum(fperm >= f_obs)) / (1 + nperm)
+cat("Permutation F-test p-value:", pvalue_perm, "\n")
+
+hist(fperm, "FD", freq = FALSE, main = NA, xlab = "Permutation
+F Test Statistics")
+curve(df(x, p, n - p - 1), add = TRUE, lty = 2, lwd = 4)
+abline(v = qf(1 - alpha, p, n - p - 1), col = 2, lty = 2, lwd =
+4)
+abline(v = quantile(fperm, 1 - alpha), col = 4, lty = 2, lwd =
+4)
+abline(v = f_obs, col = 7, lty = 2, lwd = 4)
+legend("topright", c("Theoretical Distribution", "Theoretical
+Quantile", "Empirical Quantile", "Observed Statistic"), col
+= c(1, 2, 4, 7), lty = rep(2, 4), lwd = rep(4, 4))
+```
+
+```{r part 6 - permutation t test}
+target_var = "Educ"
+t_obs = summary(fit)$coefficients[target_var, "t value"]
+pvalue_t_theo = 2 * pt(abs(t_obs), df.residual(fit), lower.tail = FALSE)
+
+cat("Target Variable:", target_var, "\n")
+cat("Observed t-statistic:", t_obs, "\n")
+cat("Theoretical t-test p-value:", pvalue_t_theo, "\n")
+
+data_used = model.frame(fit)
+form_red = update(formula(fit), paste(". ~ . -", target_var))
+aux = lm(form_red, data=data_used)
+
+fitted_red = aux$fitted.values
+residuals_red = aux$residuals
+
+response_name = names(data_used)[1]
+
+nperm = 10000
+tperm = numeric(nperm)
+
+set.seed(4030)
+for (k in 1:nperm)
+{
+Yperm = fitted_red + sample(residuals_red)
+perm_data = data_used
+perm_data[[response_name]] = Yperm
+perm = lm(formula(fit), data=perm_data)
+tperm[k] = summary(perm)$coefficients[target_var, "t value"]
+}
+
+pvalue_tperm = (1 + sum(abs(tperm) >= abs(t_obs))) / (1 + nperm)
+cat("Permutation t-test p-value:", pvalue_tperm, "\n")
+
+hist(tperm, "FD", freq = FALSE, main = NA, 
+     xlab = paste("Permutation t Test Statistics (", target_var, ")", sep = ""))
+curve(dt(x, df.residual(fit)), add = TRUE, lty = 2, lwd = 4)
+abline(v = qt(c(alpha / 2, 1 - alpha / 2), df.residual(fit)), col = 2, lty = 2, lwd = 4)
+abline(v = quantile(tperm, c(alpha / 2, 1 - alpha / 2)), col = 4, lty = 2, lwd = 4)
+abline(v = t_obs, col = 7, lty = 2, lwd = 4)
+legend("topright", 
+       c("Theoretical Distribution", "Theoretical Quantiles", "Empirical Quantiles", "Observed Statistic"), 
+       col = c(1, 2, 4, 7), lty = rep(2, 4), lwd = rep(4, 4))
+
+```
+## Writeup
+### Overall Model Significance
+After permuting the response vector Income 10000 times while holding the covariate matrix fixed to test H0: B_Age = B_Educ = ... = B_Sibs = 0, the observed F statistic is F_obs = 1.1766. Under the theoretical F_7,807 distribution, the p value is 0.3136. Under the empirical permutation, the p value is 0.3036. The empirical permutation histogram follows the theoretical F_7,807 density curve. Both p values are > 0.05. Therefore, both tests fail to reject the null hypothesis. There is no statistically significant joint linear relationship between Income and the other quantitative covariates.
+
+### Single Covariate Significance for Educ
+To test H0: B_Educ = 0, I applied the Freedman-Lane residual permutation procedure. The reduced model was fit without Educ, the fitted values and residuals were extracted, and 10000 permuted response vectors were generated before refitting the full model. The observed t statistic for Educ is t_obs = 0.5740. The two sided permutation p value is 0.5669 and the two sided theoretical t_807 p value is 0.5661. In comparison, the empirical permutation t distribution aligns well with the theoretical t_807 curve and critical quantiles, and the two p values align to the third decimal place (0.5669 vs 0.5661), Both tests fail to reject H0 since the values are greater than 0.05. Therefore, there is no statistically significant partial linear effect of years of education on Income in the untransformed model.
+
+# Part 7
+## Code
+```{r part 7 - transformations/residual diagnostics 1}
+source("00_Setup.R")
+library(MASS)
+
+fit = full
+alpha = 0.05
+
+BC = boxcox(fit, lambda = seq(-2, 2, 0.01))
+
+ci_bounds = range(BC$x[BC$y > max(BC$y) - qchisq(alpha, 1, lower.tail = FALSE) / 2])
+cat("95% Asymptotic CI for Lambda: [", ci_bounds[1], ",", ci_bounds[2], "]\n")
+
+lambda_opt = BC$x[which.max(BC$y)]
+cat("Optimal Lambda:", lambda_opt, "\n")
+
+data_used = model.frame(fit)
+response_name = all.vars(formula(fit))[1]
+Y = data_used[[response_name]]
+
+lambda = seq(-2, 2, 0.01)
+loglik = numeric(length(lambda))
+
+for (i in 1:length(lambda)) {
+  if (lambda[i] == 0) {
+    Ypower = log(Y)
+  } else {
+    Ypower = (Y^lambda[i] - 1) / lambda[i]
+  }
+
+  data_power = data_used
+  data_power[[response_name]] = Ypower
+
+  power = lm(formula(fit), data = data_power)
+  loglik[i] = as.numeric(logLik(power)) +
+    (lambda[i] - 1) * sum(log(Y))
+}
+
+plot(lambda, loglik, "l",
+     xlab = expression(lambda),
+     ylab = "Profile Log-Likelihood", lwd = 4)
+
+abline(h = max(loglik) - qchisq(alpha, 1, lower.tail = FALSE) / 2,
+       lty = 2, lwd = 4)
+
+abline(v = ci_bounds, lty = 2, lwd = 4)
+
+data_transformed = model.frame(fit)
+response_name = all.vars(formula(fit))[1]
+Y = data_transformed[[response_name]]
+
+if (abs(lambda_opt) < 0.001) {
+  data_transformed[[response_name]] = log(Y)
+} else {
+  data_transformed[[response_name]] =
+    (Y^lambda_opt - 1) / lambda_opt
+}
+
+fit_transformed = lm(formula(fit), data = data_transformed)
+
+predictor_names = all.vars(formula(fit_transformed))[-1]
+
+par(mfrow = c(2, 4))
+
+for (v in predictor_names) {
+  plot(data_transformed[[v]], rstandard(fit_transformed),
+       main = paste("Residuals vs", v),
+       cex.main = 0.9,
+       xlab = v,
+       ylab = "Standardized Residuals",
+       pch = 16)
+
+  abline(h = 0, lty = 2)
+}
+
+par(mfrow = c(1, 1))
+```
+
+```{r part 7 - transformations/residual diagnostics 2}
+summary(fit_transformed)
+
+plot(fit_transformed$fitted.values,
+     rstandard(fit_transformed),
+     main = "Transformed Model Standardized Residuals",
+     xlab = "Fitted Values",
+     ylab = "Standardized Residuals",
+     pch = 16)
+
+abline(h = 0, lty = 2, lwd = 2)
+
+z = sort(rstandard(fit_transformed))
+m = length(z)
+
+qq_probs = (1:m) / (m+1)
+expected = qnorm(qq_probs)
+D = sqrt(-log(alpha / 2) / (2 * m))
+
+lower = qnorm(pmax(.Machine$double.eps, qq_probs - D))
+upper = qnorm(pmin(1 - .Machine$double.eps, qq_probs + D))
+
+plot(expected, z,
+     main = "Normal Q-Q Plot with 95% Confidence Bands",
+     xlab = "Expected Normal Quantiles",
+     ylab = "Observed Standardized Residuals",
+     pch = 16)
+
+abline(0, 1, col = 2, lwd = 2)
+lines(expected, lower, col = 4, lty = 2, lwd = 2)
+lines(expected, upper, col = 4, lty = 2, lwd = 2)
+
+legend("topleft",
+       legend = c("Reference Line", "95% Confidence Bands"),
+       col = c(2, 4), lty = c(1, 2), lwd = 2)
+```
+
+## Writeup
+1. According to my plots of standardized residuals against each covariate, there is no clear evidence that any covariates need transformation. The residual-versus-covariate plots do not show strong evidence that individual predictors require transformation. However, the Box-Cox analysis supports transforming the response variable.
+
+2. According to my Box-Cox analysis, the optimal lambda is -0.12. The lower bound of the CI is -0.14 and the upper bound is -0.10. Since both 0 (exact log transformation) and 1 (no transformation) are outside of the CI, the results support transforming income with the Box-Cox power transformation.
+
+3. Refitting the linear regression on the Box-Cox transformed Income response greatly improves the overall model fit. However, the plot of standardized residuals against fitted values continues to show non-constant spread and extreme outliers. Additionally, in the Normal Q-Q plot with 95% simultaneous Kolmogorov-Smirnov confidence bands, the observed standardized residuals deviate outside the bands in both lower and upper tails. Therefore, we reject the null hypothesis that the standardized residuals follow a normal distribution. This demonstrates that heavy tails and residual heteroskedasticity continue after power-transformation on Income.
+
+# Part 8: Interactions with Work Status
+```{r}
+#results from box cox 
+lambda = -.12
+alpha = .05
+
+dataused = gss[ , c("Income", "Work", "Age", "Educ", "Hours", "TVHours", "MEduc", "FEduc", "Sibs")]
+
+dataused = droplevels(dataused[complete.cases(dataused), ])
+stopifnot(all(dataused$Income > 0))
+
+if (lambda==0){
+  dataused$Ypower = log(dataused$Income)
+}else{
+  dataused$Ypower = (dataused$Income^lambda -1)/lambda
+}
+
+
+fit = lm(Ypower~Work * (Age + Educ + Hours + TVHours + MEduc + FEduc + Sibs), data = dataused)
+
+summary(fit)
+anova(fit)
+```
+
+Null Hypothesis: the beta coefficients of each interaciton with work are equal to 0. 
+```{r}
+levels(dataused$Work)
+
+reduced = update(fit, .~. - Work:Age)
+anova(reduced,fit)
+reduced = update(fit, . ~ . - Work:Educ)
+anova(reduced, fit)
+reduced = update(fit, . ~ . - Work:Hours)
+anova(reduced, fit)
+reduced = update(fit, . ~ . - Work:TVHours)
+anova(reduced, fit)
+reduced = update(fit, . ~ . - Work:MEduc)
+anova(reduced, fit)
+reduced = update(fit, . ~ . - Work:FEduc)
+anova(reduced, fit)
+reduced = update(fit, . ~ . - Work:Sibs)
+anova(reduced, fit)
+```
+```{r}
+coefficients = summary(fit)$coefficients
+
+coefficients[
+  grepl("TVHours", rownames(coefficients)),
+  ,
+  drop = FALSE
+]
+```
+## Results and interpretation
+the joint interaction tests indicate that work×TVHours is the only statistically significant interaction at the 0.05 significance level (p=0.0006526) an the remaining interactions are not statistically significant. the coefficient for the part-time×TVHours interaction is approx. -0.0570 (p=0.000385), meaning the estimated relationship between TVHours and transformed income is approx. 0.057 units lower for part-time workers than for full-time workers while other predictors are constant. the estimated TVHours slope is approx -0.0135 for full-time workers and -0.0705 for part-time workers therefore association between television hours and transformed income differs by employment status. two interaction coefficients were not estimable because of singularities in the model.
+
+# Part 9: Mixed-Effects Model
+Fit the assigned mixed-effects model, ignoring interactions. Test the fixed effects and calculate and interpret intraclass correlation coefficients.
+```{r}
+library(lme4)
+
+mixedfit = lmer(Ypower ~ Age + Educ + Hours + TVHours + MEduc + FEduc + Sibs + (1|Work), data = dataused)
+summary(mixedfit, correlation = FALSE)
+
+sigma = data.frame(summary(mixedfit)$varcor)$sdcor
+names(sigma) = data.frame(summary(mixedfit)$varcor)$grp
+
+print(sigma^2)
+
+ICC = sigma^2/sum(sigma^2)
+print(ICC)
+print(100*ICC)
+```
+
+```{r}
+fullmixed = update(mixedfit, REML = FALSE)
+
+#LR tests for each of the fixed effects
+# Age
+reduced = update(fullmixed, . ~ . - Age)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# Educ
+reduced = update(fullmixed, . ~ . - Educ)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# Hours
+reduced = update(fullmixed, . ~ . - Hours)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# TVHours
+reduced = update(fullmixed, . ~ . - TVHours)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# MEduc
+reduced = update(fullmixed, . ~ . - MEduc)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# FEduc
+reduced = update(fullmixed, . ~ . - FEduc)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# Sibs
+reduced = update(fullmixed, . ~ . - Sibs)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+```
+
+## Results and interpretation
+I fitted a mixed effects model to the box-cox transformed values for Work as a random intercept, with the rest held fixed. Each null hypothesis states that the coefficient equals zero, meaning that they have no effect on work's value. I used likelihood ratio tests with one df to test wether or not they were statistically significant. The test statistics and p-values were 11.0469 (p = 0.000888) for Age, 23.6339 (p = 0.00000117) for Educ, 0.7176 (p = 0.3969) for Hours, 11.8594 (p = 0.000574) for TVHours, 0.5517 (p = 0.4576) for MEduc, 2.6455 (p = 0.1038) for FEduc, and 0.9153 (p = 0.3387) for Sibs. Therefore, Age, Educ, and TVHours are significant at alpha = .05, while the rest are not
+
+# Part 10: Model Selection
+Apply a suitable model-selection procedure, ignoring random effects, and draw appropriate inferences.
+```{r}
+set.seed(1000)
+Y = dataused$Ypower
+
+X = dataused[, c("Age", "Educ", "Hours", "TVHours", "MEduc", "FEduc", "Sibs")]
+
+n = dim(X)[1]
+p = dim(X)[2]
+
+train = sample(n, 0.6 * n)
+valid = sample(setdiff(1:n, train), 0.2 * n)
+test = setdiff(1:n, c(train, valid))
+MSPE = numeric(p)
+
+for (i in p:1){
+  fit = lm(Y ~., X[, 1:i, drop = FALSE], train)
+
+  predictions = predict(fit, X[valid, 1:i ,drop = FALSE])
+  
+  MSPE[i] = mean((Y[valid] - predictions)^2)
+  
+  ind = which.max(summary(fit)$coefficients[-1,4])
+  
+  if (ind != i){
+    X[, c(ind, i)] = X[, c(i, ind)]
+    names(X)[c(ind, i)] = names(X)[c(i, ind)]
+  }
+}
+
+plot(MSPE, type = "b", pch = 16, lwd = 4, xlab = "covariate #", ylab = "MSPE")
+print(MSPE)
+P = which.min(MSPE)
+print(P)
+print(names(X)[1:P])
+
+P = which.min(MSPE)
+selected_predictors = names(X)[1:P]
+train_valid = c(train, valid)
+final_model = lm(
+  Y ~ .,
+  data = X[, 1:P, drop = FALSE],
+  subset = train_valid
+)
+test_predictions = predict(
+  final_model,
+  newdata = X[test, 1:P, drop = FALSE]
+)
+
+test_MSPE = mean((Y[test] - test_predictions)^2)
+
+summary(final_model)
+cat("Selected number of predictors:", P, "\n")
+cat("Test MSPE:", test_MSPE, "\n")
+confint(final_model)
+```
+```{r}
+test_R2 = 1 - sum((Y[test] - test_predictions)^2) /
+               sum((Y[test] - mean(Y[test]))^2)
+cat("Test R-squared:", test_R2, "\n")
+cat("Test R-squared (%):", test_R2 * 100, "%\n")
+```
+
+
+## Results and interpretation
+Backward elimination was applied at a 60/20/20 train/test/validation split. Candidate models were fitted using the training data, and validation MSPE was used to select the model. The model containing all seven quantitative predictors produced the lowest validation MSPE. After model selection, the final model was refitted using the combined training and validation observations. The untouched test set was then used to evaluate predictive performance.
+
+# Part 11
+## Code
+```{r part 11 - collinearity and regularization}
+source("00_Setup.R")
+
+library(faraway)
+library(glmnet)
+
+fit = full
+X_mat = model.matrix(fit)[, -1]
+Y_vec = model.response(model.frame(fit))
+
+n = nrow(X_mat)
+p = ncol(X_mat)
+
+cat("--- Variance Inflation Factors (VIF) ---\n")
+vif_values = vif(fit)
+print(vif_values)
+
+high_vif = vif_values[vif_values > 5]
+if (length(high_vif) > 0) {
+  cat("\nVariables exhibiting high collinearity (VIF > 5):\n")
+  print(high_vif)
+} else {
+  cat("\nNo variables exceed VIF threshold of 5.\n")
+}
+
+
+cv_ridge = cv.glmnet(X_mat, Y_vec, alpha = 0, nfolds = 5)
+fit_ridge = glmnet(X_mat, Y_vec, alpha = 0, lambda = cv_ridge$lambda.min)
+
+cv_lasso = cv.glmnet(X_mat, Y_vec, alpha = 1, nfolds = 5)
+fit_lasso = glmnet(X_mat, Y_vec, alpha = 1, lambda = cv_lasso$lambda.min)
+
+cat("Ridge optimal lambda:", cv_ridge$lambda.min, "\n")
+cat("Lasso optimal lambda:", cv_lasso$lambda.min, "\n")
+
+nboot = 1000
+boot_ridge_coefs = matrix(0, nboot, p)
+boot_lasso_coefs = matrix(0, nboot, p)
+colnames(boot_ridge_coefs) = colnames(boot_lasso_coefs) = colnames(X_mat)
+
+set.seed(4030)
+for (b in 1:nboot) {
+  boot_ind = sample(1:n, replace = TRUE)
+  boot_ridge_coefs[b, ] = as.vector(glmnet(X_mat[boot_ind, ], Y_vec[boot_ind], alpha = 0, lambda = cv_ridge$lambda.min)$beta)
+  boot_lasso_coefs[b, ] = as.vector(glmnet(X_mat[boot_ind, ], Y_vec[boot_ind], alpha = 1, lambda = cv_lasso$lambda.min)$beta)
+}
+
+se_ridge = apply(boot_ridge_coefs, 2, sd)
+se_lasso = apply(boot_lasso_coefs, 2, sd)
+
+top_vifs = sort(vif(fit), decreasing = TRUE)
+var1 = names(top_vifs)[1]
+var2 = names(top_vifs)[2]
+
+if (var1 %in% colnames(X_mat) && var2 %in% colnames(X_mat)) {
+  par(mfrow = c(1, 2))
+  
+  plot(boot_ridge_coefs[, var1], boot_ridge_coefs[, var2],
+       xlab = paste("Bootstrap Ridge:", var1),
+       ylab = paste("Bootstrap Ridge:", var2),
+       pch = 16, cex = 0.5, main = "Ridge Estimates")
+  abline(h = 0, lty = 2, lwd = 2)
+  abline(v = 0, lty = 2, lwd = 2)
+  
+  plot(boot_lasso_coefs[, var1], boot_lasso_coefs[, var2],
+       xlab = paste("Bootstrap Lasso:", var1),
+       ylab = paste("Bootstrap Lasso:", var2),
+       pch = 16, cex = 0.5, main = "Lasso Estimates")
+  abline(h = 0, lty = 2, lwd = 2)
+  abline(v = 0, lty = 2, lwd = 2)
+  
+  par(mfrow = c(1, 1))
+}
+
+ols_sum = summary(fit)$coefficients[-1, ]
+ols_coefs = ols_sum[, "Estimate"]
+ols_se = ols_sum[,"Std. Error"]
+
+part11_summary = data.frame(
+  OLS_Estimate  = ols_coefs,
+  OLS_SE        = ols_se,
+  Ridge_Est     = as.vector(fit_ridge$beta),
+  Ridge_Boot_SE = se_ridge,
+  Lasso_Est     = as.vector(fit_lasso$beta),
+  Lasso_Boot_SE = se_lasso
+)
+
+print(part11_summary)
+```
+## Writeup
+### External Package Explanation (glmnet)
+The external package used in my code, glmnet, standardizes predictors by default (standardize=TRUE), minimizes the penalized residual sum of squares with l2 (alpha=0) or l1 (alpha=1) penalty at the 5 fold CV lambda.min, and gives positive bootstrap SEs for Lasso when bootstrap samples display nonzero slopes despite the full sample fit shrinking them to 0.
+
+### Collinearity (VIF)
+All 7 VIFs are low, ranging from 1.0267 for Hours to 1.9003 (MEduc). Since all VIFs are below the standard threshold of 5, severe multicollinearity is not present. However, MEduc and FEduc may be correlated, but the VIF results do not indicate severe multicollinearity under the chosen threshold of 5.
+
+### Ridge and Lasso vs OLS
+Ridge shrinks every OLS coefficient proportionally towards 0. In the bootstrap scatter plot for the two highest VIF (FEduc and MEduc), ridge estimates form a continuous cloud centered near the origin. Lasso performs variable selection by shrinking some coefficients exactly to zero. In this analysis, Lasso retained Hours, TVHours, and Sibs, while setting the coefficients for Age, Educ, MEduc, and FEduc to zero. This indicates that the Lasso model selected a smaller subset of predictors at the chosen penalty parameter.
+
+### Bootstrap vs OLS SEs
+The bootstrap standard errors for the regularized models are generally smaller than the OLS standard errors. However, this reduction in variability comes with shrinkage bias because Ridge and Lasso penalize coefficient estimates toward zero. Therefore, the smaller standard errors should be interpreted alongside the bias introduced by regularization.
+
+# Part 12: Pairwise Comparisons of Work Statuses
+Compare the average response for every pair of Work statuses using a multiple-comparisons correction with 95% global confidence.
+```{r}
+library(emmeans)
+
+alpha = .05
+
+fit = lm(Ypower~Work, data = dataused)
+
+summary(fit)
+anova(fit)
+
+table(dataused$Work)
+
+emmeans(fit, ~Work)
+
+#tukey test
+pairs(emmeans(fit, ~Work), adjust = "tukey")
+
+confint(pairs(emmeans(fit, ~Work), adjust = "tukey"), level = 1-alpha)
+```
+## Results and interpretation
+using tukey tests of comparison, I compared work's levels with all other factors. Only two intervals excluded zero: Fulltime minus Housekeeping had an estimated difference of 0.1591, with interval [0.0330, 0.2851], and Fulltime minus Retired had an estimated difference of 0.1984, with interval [0.0571, 0.3396]. Thus, Fulltime respondents had significantly higher mean Box–Cox-transformed Income than Housekeeping and Retired respondents. Since all other confidence intervals included zero, they are not significant. 
+
+# Part 13: Global Tests
+## Full Multiple Linear Model
+```{r}
+full13 = lm(Income ~ Age + Educ + Hours + TVHours +
+            MEduc + FEduc + Sibs + Sex + Happy +
+            Marital + Work + Zodiac, gss)
+
+summary(full13)
+```
+- Full model includes all 7 quantitative + 5 qualitative variables
+- R^2 = 0.0391 → only about 3.9% of variation in Income explained
+- Overall F-test: p = 0.4763 > 0.05 → fail to reject H0 (all non-intercept coefficients = 0)
+- Sibs individually significant (p = 0.0422), but this is before adjusting for multiple testing
+- No significant overall evidence that at least one predictor has an effect
+
+## Bonferroni Global Test
+```{r}
+alpha = 0.05
+pvalues = summary(full13)$coefficients[-1, 4]
+m = length(pvalues)
+
+Bonf = min(pvalues)
+print(Bonf)
+print(alpha / m)
+print(Bonf < alpha / m)
+```
+- Minimum p-value = 0.0422 (Sibs)
+- Bonferroni cutoff = 0.05 / 32 = 0.0015625
+- 0.0422 > 0.0015625 so fail to reject global H0
+- No significant evidence that at least one coefficient is nonzero using Bonferroni
+
+## Fisher's Combination Test
+```{r}
+Fisher = -2 * sum(log(pvalues))
+print(Fisher > qchisq(1 - alpha, 2 * m))
+```
+- Fisher test = FALSE so fail to reject global H0 at 5%
+- Same conclusion as overall F-test and Bonferroni
+- Fisher combines all 32 individual p-values rather than just using the smallest
+- Assumes independent p-values, which may not hold for our regression coefficients
+
+## Simes Global Test
+```{r}
+Simes = sum(pvalues[order(pvalues)] <= (1:m) * alpha / m)
+print(Simes > 0)
+```
+- Simes = FALSE so fail to reject global H0 at 5%
+- Same conclusion as F-test, Bonferroni, and Fisher
+- Simes uses ordered p-values and different cutoffs for each
+- Assumes p-values satisfy Bill's dependence condition, which we haven't verified for our regression
+
+## Overall Comparison
+- All four global tests fail to reject H0 at 5%
+- No significant evidence against the global null that all non-intercept coefficients equal 0
+- Sibs individually significant (p = 0.0422), but not significant under Bonferroni
+- F-test checks all coefficients jointly, Bonferroni uses smallest p-value, Fisher combines all p-values, Simes compares ordered p-values to adjusted cutoffs
+- Fisher assumes independent p-values; Simes requires a dependence condition → these results should be interpreted cautiously since regression coefficient tests can be correlated
+- Overall conclusions agree across all four methods
+
+# Part 14
+## Code
+```{r part 14 - FWER and FDR}
+raw_pvals = summary(full)$coefficients[-1, "Pr(>|t|)"]
+
+p_bonferroni = p.adjust(raw_pvals, method = "bonferroni")
+p_holm       = p.adjust(raw_pvals, method = "holm")
+p_fdr        = p.adjust(raw_pvals, method = "BH")
+
+multiple_testing_summary = data.frame(
+  Raw_PValue = raw_pvals,
+  Bonferroni = p_bonferroni,
+  Holm = p_holm,
+  FDR_BH = p_fdr,
+  Sig_Raw = raw_pvals <= 0.05,
+  Sig_FWER = p_holm <= 0.05,
+  Sig_FDR = p_fdr <= 0.05
+)
+print(multiple_testing_summary)
+```
+## Writeup
+To account for testing seven quantitative predictor hypotheses simultaneously, I compared the unadjusted p-values with two family-wise error rate (FWER) procedures, Bonferroni and Holm, and one false discovery rate (FDR) procedure, Benjamini–Hochberg.
+
+1. Unadjusted results: None of the seven predictors has a raw p-value below 0.05. Sibs has the smallest raw p-value (0.0803), while MEduc has the largest (0.9096).
+2. FWER: Both Bonferroni and Holm produce adjusted p-values greater than 0.05 for every predictor. Therefore, none of the predictors is statistically significant after controlling the family-wise error rate.
+3. FDR: The Benjamini–Hochberg procedure produces smaller adjusted p-values for some predictors, including Hours, TVHours, and Sibs (approximately 0.2903). However, these values remain above 0.05, so none of the predictors is statistically significant after FDR adjustment.
+
+Overall, there is no statistically significant evidence of an individual quantitative predictor's association with untransformed Income at the 5% level after accounting for multiple testing.
+
+# Part 15: Final Model Recommendations — Shared Section
+
+Across our analyses, income was difficult to explain using the available demographic variables. On the original Income scale, the baseline regression and overall significance tests did not provide strong evidence of a relationship between the quantitative predictors and income. Robust inference, weighted regression, and permutation testing also provided limited evidence of significant effects. Resampling methods revealed uncertainty in the coefficient estimates. Although most confidence interval methods included zero, the percentile bootstrap intervals excluded zero for Hours and TVHours, suggesting that conclusions were somewhat sensitive to the interval estimation method.
+
+Applying a Box-Cox transformation to income revealed additional patterns. In the transformed model, Education was positively associated with income, holding the other predictors constant. Pairwise comparisons also indicated that Full-time workers had higher average transformed income than individuals in the Housekeeping and Retired categories. Additionally, the interaction analysis identified a significant relationship between Work status and TVHours, suggesting that the association between television hours and transformed income differed across work groups. The mixed-effects model estimated that approximately 6.88% of the variation was attributable to differences between Work groups.
+
+Model selection retained all seven quantitative predictors, although the resulting model explained only a limited proportion of the variation in the testing data (9.84%). Regularization provided a different perspective: ridge regression shrank coefficients toward zero, while lasso retained Hours, TVHours, and Sibs and set the other four coefficients to zero. These differences, along with the lack of significant quantitative predictors after multiple-testing corrections, suggest that individual predictor conclusions are sensitive to the modeling method.
+
+Overall, we recommend interpreting the results as evidence of broad associations rather than using them to make individual predictions or causal claims. The transformed models revealed patterns involving Education and Work status, but the relatively low predictive performance, uncertainty across inference methods, and observational nature of the data limit the conclusions we can draw. Income is influenced by many factors not captured in our available predictors, so these models should not be used to make individual recommendations about how to increase income.
