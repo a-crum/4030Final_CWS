@@ -347,4 +347,68 @@ print(err <= tol)
 
 
 # Part 13: Global Tests
-  
+
+
+## Full Multiple Linear Model
+
+```{r}
+full13 = lm(Income ~ Age + Educ + Hours + TVHours +
+            MEduc + FEduc + Sibs + Sex + Happy +
+            Marital + Work + Zodiac, gss)
+
+summary(full13)
+```
+- Full model includes all 7 quantitative + 5 qualitative variables
+- R^2 = 0.0391 → only about 3.9% of variation in Income explained
+- Overall F-test: p = 0.4763 > 0.05 → fail to reject H0 (all non-intercept coefficients = 0)
+- Sibs individually significant (p = 0.0422), but this is before adjusting for multiple testing
+- No significant overall evidence that at least one predictor has an effect
+
+
+## Bonferroni Global Test
+
+```{r}
+alpha = 0.05
+pvalues = summary(full13)$coefficients[-1, 4]
+m = length(pvalues)
+
+Bonf = min(pvalues)
+print(Bonf)
+print(alpha / m)
+print(Bonf < alpha / m)
+```
+- Minimum p-value = 0.0422 (Sibs)
+- Bonferroni cutoff = 0.05 / 32 = 0.0015625
+- 0.0422 > 0.0015625 so fail to reject global H0
+- No significant evidence that at least one coefficient is nonzero using Bonferroni
+
+
+## Fisher's Combination Test
+```{r}
+Fisher = -2 * sum(log(pvalues))
+print(Fisher > qchisq(1 - alpha, 2 * m))
+```
+- Fisher test = FALSE so fail to reject global H0 at 5%
+- Same conclusion as overall F-test and Bonferroni
+- Fisher combines all 32 individual p-values rather than just using the smallest
+- Assumes independent p-values, which may not hold for our regression coefficients
+
+
+## Simes Global Test
+```{r}
+Simes = sum(pvalues[order(pvalues)] <= (1:m) * alpha / m)
+print(Simes > 0)
+```
+- Simes = FALSE so fail to reject global H0 at 5%
+- Same conclusion as F-test, Bonferroni, and Fisher
+- Simes uses ordered p-values and different cutoffs for each
+- Assumes p-values satisfy Bill's dependence condition, which we haven't verified for our regression
+
+### Overall Comparison
+
+- All four global tests fail to reject H0 at 5%
+- No significant evidence against the global null that all non-intercept coefficients equal 0
+- Sibs individually significant (p = 0.0422), but not significant under Bonferroni
+- F-test checks all coefficients jointly, Bonferroni uses smallest p-value, Fisher combines all p-values, Simes compares ordered p-values to adjusted cutoffs
+- Fisher assumes independent p-values; Simes requires a dependence condition → these results should be interpreted cautiously since regression coefficient tests can be correlated
+- Overall conclusions agree across all four methods

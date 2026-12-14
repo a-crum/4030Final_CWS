@@ -1,0 +1,249 @@
+---
+title: "SDS 4030 Final Project — Marc"
+author: "Marc Serebrisky"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r}
+knitr::opts_chunk$set(echo = TRUE)
+source("00_Setup.R")
+```
+
+# Part 8: Interactions with Work Status
+
+
+```{r}
+#results from box cox 
+lambda = -.12
+alpha = .05
+
+dataused = gss[ , c("Income", "Work", "Age", "Educ", "Hours", "TVHours", "MEduc", "FEduc", "Sibs")]
+
+dataused = droplevels(dataused[complete.cases(dataused), ])
+stopifnot(all(dataused$Income > 0))
+
+if (lambda==0){
+  dataused$Ypower = log(dataused$Income)
+}else{
+  dataused$Ypower = (dataused$Income^lambda -1)/lambda
+}
+
+
+fit = lm(Ypower~Work * (Age + Educ + Hours + TVHours + MEduc + FEduc + Sibs), data = dataused)
+
+summary(fit)
+anova(fit)
+```
+
+Null Hypothesis: the beta coefficients of each interaciton with work are equal to 0. 
+```{r}
+levels(dataused$Work)
+
+reduced = update(fit, .~. - Work:Age)
+anova(reduced,fit)
+reduced = update(fit, . ~ . - Work:Educ)
+anova(reduced, fit)
+reduced = update(fit, . ~ . - Work:Hours)
+anova(reduced, fit)
+reduced = update(fit, . ~ . - Work:TVHours)
+anova(reduced, fit)
+reduced = update(fit, . ~ . - Work:MEduc)
+anova(reduced, fit)
+reduced = update(fit, . ~ . - Work:FEduc)
+anova(reduced, fit)
+reduced = update(fit, . ~ . - Work:Sibs)
+anova(reduced, fit)
+```
+```{r}
+coefficients = summary(fit)$coefficients
+
+coefficients[
+  grepl("TVHours", rownames(coefficients)),
+  ,
+  drop = FALSE
+]
+```
+## Results and interpretation
+
+for all predictors, the null hypothesis is that they all equal zero. The alternate hypothesis is that at least one interaction effect is nonzero. Based on the partial F-tests, at alpha = .05, only work X TV hours is significant, showing that TV Hours and Box-Cox transformed income is different across employment status. In a full model, the reference level would be fulltime employment since it is first alphabetically. It has a coefficient of -.01, while statistically significant change of part time work decreases tv hours by .057 for all else held fixed. 
+
+# Part 9: Mixed-Effects Model
+
+Fit the assigned mixed-effects model, ignoring interactions. Test the fixed effects and calculate and interpret intraclass correlation coefficients.
+
+```{r}
+library(lme4)
+
+mixedfit = lmer(Ypower ~ Age + Educ + Hours + TVHours + MEduc + FEduc + Sibs + (1|Work), data = dataused)
+summary(mixedfit, correlation = FALSE)
+
+sigma = data.frame(summary(mixedfit)$varcor)$sdcor
+names(sigma) = data.frame(summary(mixedfit)$varcor)$grp
+
+print(sigma^2)
+
+ICC = sigma^2/sum(sigma^2)
+print(ICC)
+print(100*ICC)
+```
+
+```{r}
+fullmixed = update(mixedfit, REML = FALSE)
+
+#LR tests for each of the fixed effects
+# Age
+reduced = update(fullmixed, . ~ . - Age)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# Educ
+reduced = update(fullmixed, . ~ . - Educ)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# Hours
+reduced = update(fullmixed, . ~ . - Hours)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# TVHours
+reduced = update(fullmixed, . ~ . - TVHours)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# MEduc
+reduced = update(fullmixed, . ~ . - MEduc)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# FEduc
+reduced = update(fullmixed, . ~ . - FEduc)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+
+# Sibs
+reduced = update(fullmixed, . ~ . - Sibs)
+LR = -2 * (logLik(reduced)[1] - logLik(fullmixed)[1])
+pvalue = pchisq(LR, 1, lower.tail = FALSE)
+print(LR)
+print(pvalue)
+```
+
+## Results and interpretation
+
+I fitted a mixed effects model to the box-cox transformed values for Work as a random intercept, with the rest held fixed. Each null hypothesis states that the coefficient equals zero, meaning that they have no effect on work's value. I used likelihood ratio tests with one df to test wether or not they were statistically significant. The test statistics and p-values were 11.0469 (p = 0.000888) for Age, 23.6339 (p = 0.00000117) for Educ, 0.7176 (p = 0.3969) for Hours, 11.8594 (p = 0.000574) for TVHours, 0.5517 (p = 0.4576) for MEduc, 2.6455 (p = 0.1038) for FEduc, and 0.9153 (p = 0.3387) for Sibs. Therefore, Age, Educ, and TVHours are significant at alpha = .05, while the rest are not
+
+# Part 10: Model Selection
+
+Apply a suitable model-selection procedure, ignoring random effects, and draw appropriate inferences.
+
+```{r}
+set.seed(1000)
+Y = dataused$Ypower
+
+X = dataused[, c("Age", "Educ", "Hours", "TVHours", "MEduc", "FEduc", "Sibs")]
+
+n = dim(X)[1]
+p = dim(X)[2]
+
+train = sample(n, 0.6 * n)
+valid = sample(setdiff(1:n, train), 0.2 * n)
+test = setdiff(1:n, c(train, valid))
+MSPE = numeric(p)
+
+for (i in p:1){
+  fit = lm(Y ~., X[, 1:i, drop = FALSE], train)
+
+  predictions = predict(fit, X[valid, 1:i ,drop = FALSE])
+  
+  MSPE[i] = mean((Y[valid] - predictions)^2)
+  
+  ind = which.max(summary(fit)$coefficients[-1,4])
+  
+  if (ind != i){
+    X[, c(ind, i)] = X[, c(i, ind)]
+    names(X)[c(ind, i)] = names(X)[c(i, ind)]
+  }
+}
+
+plot(MSPE, type = "b", pch = 16, lwd = 4, xlab = "covariate #", ylab = "MSPE")
+print(MSPE)
+P = which.min(MSPE)
+print(P)
+print(names(X)[1:P])
+
+fit = lm(Y ~ ., X[, 1:P, drop = FALSE], test)
+
+summary(fit)
+confint(fit)
+```
+
+## Results and interpretation
+
+Backward elimination was applied at a 60/20/20 train/test/validation split. Starting with all of the predictors, the predictor with the lowest p value would get removed, and MSPE was recalculated. Since the 7 predictor model had the lowest MSPE, that one gets kept since it has the most predictors. All predictors get kept then. At alpha = .05, Educ is the only significant predictor. Holding every other predictor fixed, a one unit increase in educ was associated with a 0.04494 unit increase in income, with a 95% CI = [0.02328, 0.06659]. The model explained 15.82 % of the variation. 
+
+# Part 12: Pairwise Comparisons of Work Statuses
+
+Compare the average response for every pair of Work statuses using a multiple-comparisons correction with 95% global confidence.
+
+```{r}
+library(emmeans)
+
+alpha = .05
+
+fit = lm(Ypower~Work, data = dataused)
+
+summary(fit)
+anova(fit)
+
+table(dataused$Work)
+
+emmeans(fit, ~Work)
+
+#tukey test
+pairs(emmeans(fit, ~Work), adjust = "tukey")
+
+confint(pairs(emmeans(fit, ~Work), adjust = "tukey"), level = 1-alpha)
+```
+
+## Results and interpretation
+
+using tukey tests of comparison, I compared work's levels with all other factors. Only two intervals excluded zero: Fulltime minus Housekeeping had an estimated difference of 0.1591, with interval [0.0330, 0.2851], and Fulltime minus Retired had an estimated difference of 0.1984, with interval [0.0571, 0.3396]. Thus, Fulltime respondents had significantly higher mean Box–Cox-transformed Income than Housekeeping and Retired respondents. Since all other confidence intervals included zero, they are not significant. 
+
+# Part 15: Final Model Recommendations — Shared Section
+
+Coordinate this section using results from all team members. Shelby, Anne, and Marc should all contribute to and review the recommendations.
+
+## Evidence from the analyses
+
+_Summarize the findings relevant to model choice, including transformations, variance methods, interactions, random effects, selection, and regularization._
+
+## Recommended model or models
+
+_State and justify the recommendations, including the response scale and retained effects._
+
+## Limitations
+
+_Explain remaining diagnostic issues, uncertainty, and limits on interpretation._
+
+# Review Checklist
+
+- Confirm shared transformations and variable coding with the team.
+- Answer every subquestion in the original assignment.
+- Include code, important output, plots, and written interpretations.
+- Review Shelby's sections as assigned in the team work plan.
+- Review Part 15, the presentation, and the combined report with the team.
