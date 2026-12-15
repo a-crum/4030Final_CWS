@@ -573,7 +573,7 @@ legend("topright",
 After permuting the response vector Income 10000 times while holding the covariate matrix fixed to test H0: B_Age = B_Educ = ... = B_Sibs = 0, the observed F statistic is F_obs = 1.1766. Under the theoretical F_7,807 distribution, the p value is 0.3136. Under the empirical permutation, the p value is 0.3036. The empirical permutation histogram follows the theoretical F_7,807 density curve. Both p values are > 0.05. Therefore, both tests fail to reject the null hypothesis. There is no statistically significant joint linear relationship between Income and the other quantitative covariates.
 
 ### Single Covariate Significance for Educ
-To test H0: B_Educ = 0, I applied the Freedman-Lane residual permutation procedure. The reduced model was fit without Educ, the fitted values and residuals were extracted, and 10000 permuted response vectors were generated before refitting the full model. The observed t statistic for Educ is t_obs = 0.5740. The two sided permutation p value is 0.5669 and the two sided theoretical t_807 p value is 0.5661. In comparison, the empirical permutation t distribution aligns well with the theoretical t_807 curve and critical quantiles, and the two p values align to the third decimal place (0.5669 vs 0.5661), Both tests fail to reject H0 since the values are greater than 0.05. Therefore, there is no statistically significant partial linear effect of years of education on Income in the untransformed model.
+To test H0: B_Educ = 0, We applied the Freedman-Lane residual permutation procedure. The reduced model was fit without Educ, the fitted values and residuals were extracted, and 10000 permuted response vectors were generated before refitting the full model. The observed t statistic for Educ is t_obs = 0.5740. The two sided permutation p value is 0.5669 and the two sided theoretical t_807 p value is 0.5661. In comparison, the empirical permutation t distribution aligns well with the theoretical t_807 curve and critical quantiles, and the two p values align to the third decimal place (0.5669 vs 0.5661), Both tests fail to reject H0 since the values are greater than 0.05. Therefore, there is no statistically significant partial linear effect of years of education on Income in the untransformed model.
 
 # Part 7
 ## Code
@@ -826,7 +826,7 @@ print(pvalue)
 ```
 
 ## Results and interpretation
-I fitted a mixed effects model to the box-cox transformed values for Work as a random intercept, with the rest held fixed. Each null hypothesis states that the coefficient equals zero, meaning that they have no effect on work's value. I used likelihood ratio tests with one df to test wether or not they were statistically significant. The test statistics and p-values were 11.0469 (p = 0.000888) for Age, 23.6339 (p = 0.00000117) for Educ, 0.7176 (p = 0.3969) for Hours, 11.8594 (p = 0.000574) for TVHours, 0.5517 (p = 0.4576) for MEduc, 2.6455 (p = 0.1038) for FEduc, and 0.9153 (p = 0.3387) for Sibs. Therefore, Age, Educ, and TVHours are significant at alpha = .05, while the rest are not
+We fitted a mixed effects model to the box-cox transformed values for Work as a random intercept, with the rest held fixed. Each null hypothesis states that the coefficient equals zero, meaning that they have no effect on work's value. We used likelihood ratio tests with one df to test wether or not they were statistically significant. The test statistics and p-values were 11.0469 (p = 0.000888) for Age, 23.6339 (p = 0.00000117) for Educ, 0.7176 (p = 0.3969) for Hours, 11.8594 (p = 0.000574) for TVHours, 0.5517 (p = 0.4576) for MEduc, 2.6455 (p = 0.1038) for FEduc, and 0.9153 (p = 0.3387) for Sibs. Therefore, Age, Educ, and TVHours are significant at alpha = .05, while the rest are not
 
 # Part 10: Model Selection
 Apply a suitable model-selection procedure, ignoring random effects, and draw appropriate inferences.
@@ -1022,7 +1022,7 @@ pairs(emmeans(fit, ~Work), adjust = "tukey")
 confint(pairs(emmeans(fit, ~Work), adjust = "tukey"), level = 1-alpha)
 ```
 ## Results and interpretation
-using tukey tests of comparison, I compared work's levels with all other factors. Only two intervals excluded zero: Fulltime minus Housekeeping had an estimated difference of 0.1591, with interval [0.0330, 0.2851], and Fulltime minus Retired had an estimated difference of 0.1984, with interval [0.0571, 0.3396]. Thus, Fulltime respondents had significantly higher mean Box–Cox-transformed Income than Housekeeping and Retired respondents. Since all other confidence intervals included zero, they are not significant. 
+using tukey tests of comparison, We compared work's levels with all other factors. Only two intervals excluded zero: Fulltime minus Housekeeping had an estimated difference of 0.1591, with interval [0.0330, 0.2851], and Fulltime minus Retired had an estimated difference of 0.1984, with interval [0.0571, 0.3396]. Thus, Fulltime respondents had significantly higher mean Box–Cox-transformed Income than Housekeeping and Retired respondents. Since all other confidence intervals included zero, they are not significant. 
 
 # Part 13: Global Tests
 ## Full Multiple Linear Model
@@ -1104,7 +1104,7 @@ multiple_testing_summary = data.frame(
 print(multiple_testing_summary)
 ```
 ## Writeup
-To account for testing seven quantitative predictor hypotheses simultaneously, I compared the unadjusted p-values with two family-wise error rate (FWER) procedures, Bonferroni and Holm, and one false discovery rate (FDR) procedure, Benjamini–Hochberg.
+To account for testing seven quantitative predictor hypotheses simultaneously, We compared the unadjusted p-values with two family-wise error rate (FWER) procedures, Bonferroni and Holm, and one false discovery rate (FDR) procedure, Benjamini–Hochberg.
 
 1. Unadjusted results: None of the seven predictors has a raw p-value below 0.05. Sibs has the smallest raw p-value (0.0803), while MEduc has the largest (0.9096).
 2. FWER: Both Bonferroni and Holm produce adjusted p-values greater than 0.05 for every predictor. Therefore, none of the predictors is statistically significant after controlling the family-wise error rate.
